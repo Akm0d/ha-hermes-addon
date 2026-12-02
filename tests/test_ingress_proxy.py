@@ -5,7 +5,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from aiohttp import ClientSession, WSMsgType, web
+from aiohttp import ClientSession, WSServerHandshakeError, WSMsgType, web
 
 
 SCRIPT = Path(__file__).parents[1] / "hermes_agent" / "ingress-prefix-proxy.py"
@@ -116,6 +116,7 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         ingress_prefix_proxy.TOKEN_FILE.write_text("test-deployment-token")
         self.requests: list[tuple[str, list[tuple[bytes, bytes]]]] = []
         self.request_queries: list[str] = []
+        self.native_ticket = "test-native-socket-ticket"
         self.original_upstream_port = ingress_prefix_proxy.UPSTREAM_PORT
 
         upstream = web.Application()
@@ -163,7 +164,23 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         if request.headers.get("Upgrade", "").lower() == "websocket":
             if request.headers.get("Origin") or request.headers.get("Host") != f"127.0.0.1:{ingress_prefix_proxy.UPSTREAM_PORT}":
                 return web.Response(status=403, text="origin_mismatch")
-            socket = web.WebSocketResponse()
+            # Model the upstream authentication boundary for this regression
+            # test; actual Hermes ticket validation is tested in HA ingress.
+            protocols = ()
+            if request.path == "/api/ws" and request.query.get("native_dial") == "browser":
+                offered = {
+                    value.strip()
+                    for value in request.headers.get("Sec-WebSocket-Protocol", "").split(",")
+                }
+                if (
+                    not self.native_ticket
+                    or "hermes-gateway-v1" not in offered
+                    or f"hermes-gateway-ticket.{self.native_ticket}" not in offered
+                ):
+                    return web.Response(status=403)
+                self.native_ticket = None
+                protocols = ("hermes-gateway-v1",)
+            socket = web.WebSocketResponse(protocols=protocols)
             await socket.prepare(request)
             await socket.send_str("ready")
             async for message in socket:
@@ -333,6 +350,92 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(b"x-forwarded-host", headers)
                 self.assertNotIn(b"x-forwarded-proto", headers)
                 self.assertNotIn(b"x-real-ip", headers)
+
+    async def test_native_gateway_without_fetch_site_reaches_upstream(self):
+        headers = self.websocket_ingress_headers()
+        del headers["Sec-Fetch-Site"]
+        url = self.adapter_url + "/api/ws?native_dial=browser"
+        protocols = ("hermes-gateway-v1", f"hermes-gateway-ticket.{self.native_ticket}")
+        async with ClientSession() as session:
+            async with session.ws_connect(url, headers=headers, protocols=protocols) as socket:
+                self.assertEqual(socket.protocol, "hermes-gateway-v1")
+                self.assertEqual(await socket.receive_str(timeout=5), "ready")
+                await socket.send_str("probe")
+                self.assertEqual(await socket.receive_str(timeout=5), "probe")
+            self.assert_upstream_request("/api/ws")
+            self.assertEqual(self.request_queries[-1], "native_dial=browser")
+            forwarded = {name.lower(): value for name, value in self.requests[-1][1]}
+            self.assertNotIn(b"sec-fetch-site", forwarded)
+            self.assertIn(protocols[1].encode(), forwarded[b"sec-websocket-protocol"])
+
+            # Replayed ticket reaches the upstream, which must reject it.
+            with self.assertRaises(WSServerHandshakeError) as rejected:
+                async with session.ws_connect(url, headers=headers, protocols=protocols):
+                    self.fail("Replayed ticket was accepted")
+            self.assertEqual(rejected.exception.status, 403)
+            self.assertEqual(len(self.requests), 2)
+
+    async def test_missing_fetch_site_requires_native_gateway_ticket(self):
+        headers = self.websocket_ingress_headers()
+        del headers["Sec-Fetch-Site"]
+        ticket = f"hermes-gateway-ticket.{self.native_ticket}"
+        native = ("hermes-gateway-v1", ticket)
+        cases = (
+            ("/api/ws?native_dial=browser", ("hermes-gateway-v1",)),
+            ("/api/ws?native_dial=browser", (ticket,)),
+            ("/api/ws?native_dial=browser", ("hermes-gateway-v1", "hermes-gateway-ticket.")),
+            ("/api/ws", native),
+            ("/api/ws?native_dial=other", native),
+            ("/api/pty?native_dial=browser", native),
+        )
+        async with ClientSession() as session:
+            for path, protocols in cases:
+                with self.subTest(path=path, protocols=protocols):
+                    with self.assertRaises(WSServerHandshakeError) as rejected:
+                        async with session.ws_connect(self.adapter_url + path, headers=headers, protocols=protocols):
+                            self.fail("Unauthorized upgrade was accepted")
+                    self.assertEqual(rejected.exception.status, 403)
+        self.assertEqual(self.requests, [])
+
+    async def test_native_ticket_does_not_override_explicit_fetch_site_or_ingress_boundary(self):
+        url = self.adapter_url + "/api/ws?native_dial=browser"
+        protocols = ("hermes-gateway-v1", f"hermes-gateway-ticket.{self.native_ticket}")
+        headers = self.websocket_ingress_headers()
+        del headers["Sec-Fetch-Site"]
+        cases = (
+            {**headers, "Sec-Fetch-Site": "cross-site"},
+            {**headers, "Sec-Fetch-Site": "same-site"},
+            {**headers, "Sec-Fetch-Site": "none"},
+            {**headers, "X-Ingress-Path": "invalid"},
+            {name: value for name, value in headers.items() if name != "X-Ingress-Path"},
+        )
+        async with ClientSession() as session:
+            for case in cases:
+                with self.subTest(headers=case):
+                    with self.assertRaises(WSServerHandshakeError) as rejected:
+                        async with session.ws_connect(url, headers=case, protocols=protocols):
+                            self.fail("Unauthorized upgrade was accepted")
+                    self.assertEqual(rejected.exception.status, 403)
+            ingress_prefix_proxy.SUPERVISOR_PEER = "172.30.32.2"
+            with self.assertRaises(WSServerHandshakeError) as rejected:
+                async with session.ws_connect(url, headers=headers, protocols=protocols):
+                    self.fail("Untrusted peer was accepted")
+            self.assertEqual(rejected.exception.status, 403)
+        self.assertEqual(self.requests, [])
+
+    async def test_invalid_native_ticket_is_rejected_upstream(self):
+        headers = self.websocket_ingress_headers()
+        del headers["Sec-Fetch-Site"]
+        protocols = ("hermes-gateway-v1", "hermes-gateway-ticket.invalid")
+        async with ClientSession() as session:
+            with self.assertRaises(WSServerHandshakeError) as rejected:
+                async with session.ws_connect(
+                    self.adapter_url + "/api/ws?native_dial=browser", headers=headers, protocols=protocols
+                ):
+                    self.fail("Invalid ticket was accepted")
+            self.assertEqual(rejected.exception.status, 403)
+        self.assert_upstream_request("/api/ws")
+        self.assertEqual(len(self.requests), 1)
 
     async def test_bootstrap_requires_same_origin(self):
         async with ClientSession() as session:
