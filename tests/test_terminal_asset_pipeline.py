@@ -47,5 +47,4 @@ class TerminalAssetPipelineTest(unittest.TestCase):
         match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", images[0])
         self.assertIsNotNone(match)
         expected = f"3001-{images[0][1:]}"
-        self.assertRegex(manifest, rf'(?m)^version: "{re.escape(expected)}"
-)
+        self.assertIn(f'version: "{expected}"', manifest)
