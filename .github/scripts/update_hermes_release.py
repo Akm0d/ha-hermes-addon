@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 TAG_PATTERN = re.compile(r"^v(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$")
-ADDON_MAJOR_OFFSET = 3000
+ADDON_GENERATION = 3001
 FROM_PATTERN = re.compile(r"^(FROM nousresearch/hermes-agent:)([^\s]+)(.*)$", re.MULTILINE)
 
 
@@ -33,10 +33,7 @@ def update_release(dockerfile: Path, config: Path, changelog: Path, tag: str) ->
     if not match:
         raise ValueError(f"Unsupported Hermes stable tag: {tag!r}")
 
-    # Independent HA numbering: 3000 plus upstream major, to supersede legacy
-    # calendar-based add-on versions after Hermes switched release tag formats.
-    addon_major = ADDON_MAJOR_OFFSET + int(match.group("major"))
-    addon_version = f'{addon_major}.{match.group("minor")}.{match.group("patch")}-1'
+    addon_version = f"{ADDON_GENERATION}-{tag[1:]}"
     heading = f"## {addon_version}"
     entry = f"- Upgraded Hermes container to stable version {tag}."
 

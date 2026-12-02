@@ -46,6 +46,5 @@ class TerminalAssetPipelineTest(unittest.TestCase):
         self.assertEqual(len(images), 1)
         match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", images[0])
         self.assertIsNotNone(match)
-        major, minor, patch = map(int, match.groups())
-        expected = f"{3000 + major}.{minor}.{patch}"
-        self.assertRegex(manifest, rf'(?m)^version: "{re.escape(expected)}-[1-9][0-9]*"$')
+        expected = f"3001-{images[0][1][1:]}"
+        self.assertRegex(manifest, rf'(?m)^version: "{re.escape(expected)}")
