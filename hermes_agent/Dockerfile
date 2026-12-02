@@ -78,4 +78,8 @@ LABEL \
   io.hass.type="app" \
   io.hass.arch="${BUILD_ARCH}"
 
+COPY --chmod=0755 04-webapp-migration /etc/cont-init.d/04-webapp-migration
+COPY webapp_migration.py /usr/local/lib/hermes-webapp-migration.py
+RUN test -s /opt/hermes/apps/desktop/dist-webapp/index.html
+
 CMD ["gateway", "run"]
