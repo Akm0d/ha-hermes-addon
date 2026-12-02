@@ -1,9 +1,15 @@
+# Changelog
+
+## 3004-0.23.6
+
+- Allow native browser gateway WebSocket upgrades through authenticated Supervisor ingress when fetch-site metadata is absent, while retaining Hermes socket-ticket validation.
+- Preserve explicit cross-site rejection, Supervisor peer and prefix checks, and existing bootstrap restrictions.
+- Add regression coverage for the missing-metadata compatibility path and authorization boundaries.
+
 ## 3003-0.23.6
 
 - Draft native window-ticket bootstrap through Home Assistant ingress.
 - Preserve browser credentials on subsequent requests; return 503 on backend connection failure.
-
-# Changelog
 
 ## 3002-0.23.6
 

@@ -42,17 +42,17 @@ class HermesReleaseUpdaterTest(unittest.TestCase):
             self.assertTrue(changed)
             self.assertEqual(dockerfile.read_text(encoding="utf-8").count("v2026.9.24"), 2)
             self.assertEqual(dockerfile.stat().st_mode & 0o777, 0o644)
-            self.assertIn('version: "3003-2026.9.24"', config.read_text(encoding="utf-8"))
+            self.assertIn('version: "3004-2026.9.24"', config.read_text(encoding="utf-8"))
             self.assertTrue(
                 changelog.read_text(encoding="utf-8").startswith(
-                    "# Changelog\n\n## 3003-2026.9.24\n\n- Upgraded Hermes container to stable version v2026.9.24.\n"
+                    "# Changelog\n\n## 3004-2026.9.24\n\n- Upgraded Hermes container to stable version v2026.9.24.\n"
                 )
             )
 
             second_changed = update_hermes_release.update_release(dockerfile, config, changelog, "v2026.9.24")
 
             self.assertFalse(second_changed)
-            self.assertEqual(changelog.read_text(encoding="utf-8").count("## 3003-2026.9.24"), 1)
+            self.assertEqual(changelog.read_text(encoding="utf-8").count("## 3004-2026.9.24"), 1)
 
     def test_accepts_semver_release_after_calendar_version(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -75,10 +75,10 @@ class HermesReleaseUpdaterTest(unittest.TestCase):
 
             self.assertTrue(changed)
             self.assertEqual(dockerfile.read_text(encoding="utf-8").count("v0.22.6"), 2)
-            self.assertIn('version: "3003-0.22.6"', config.read_text(encoding="utf-8"))
-            self.assertIn("## 3003-0.22.6", changelog.read_text(encoding="utf-8"))
+            self.assertIn('version: "3004-0.22.6"', config.read_text(encoding="utf-8"))
+            self.assertIn("## 3004-0.22.6", changelog.read_text(encoding="utf-8"))
             self.assertFalse(update_hermes_release.update_release(dockerfile, config, changelog, "v0.22.6"))
-            self.assertEqual(changelog.read_text(encoding="utf-8").count("## 3003-0.22.6"), 1)
+            self.assertEqual(changelog.read_text(encoding="utf-8").count("## 3004-0.22.6"), 1)
 
     def test_generation_and_future_semver(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -96,8 +96,8 @@ class HermesReleaseUpdaterTest(unittest.TestCase):
 
             self.assertTrue(update_hermes_release.update_release(dockerfile, config, changelog, "v1.0.0"))
             self.assertEqual(dockerfile.read_text(encoding="utf-8").count("v1.0.0"), 2)
-            self.assertIn('version: "3003-1.0.0"', config.read_text(encoding="utf-8"))
-            self.assertIn("## 3003-1.0.0", changelog.read_text(encoding="utf-8"))
+            self.assertIn('version: "3004-1.0.0"', config.read_text(encoding="utf-8"))
+            self.assertIn("## 3004-1.0.0", changelog.read_text(encoding="utf-8"))
             self.assertFalse(update_hermes_release.update_release(dockerfile, config, changelog, "v1.0.0"))
 
     def test_single_upstream_from_updates_automatically(self) -> None:
@@ -117,7 +117,7 @@ class HermesReleaseUpdaterTest(unittest.TestCase):
             )
             self.assertTrue(update_hermes_release.update_release(dockerfile, config, changelog, "v0.22.7"))
             self.assertIn("FROM nousresearch/hermes-agent:v0.22.7", dockerfile.read_text())
-            self.assertIn('version: "3003-0.22.7"', config.read_text())
+            self.assertIn('version: "3004-0.22.7"', config.read_text())
             self.assertFalse(update_hermes_release.update_release(dockerfile, config, changelog, "v0.22.7"))
 
     def test_repository_manifest_matches_upstream_image(self) -> None:
@@ -155,7 +155,7 @@ class HermesReleaseUpdaterTest(unittest.TestCase):
                 encoding="utf-8",
             )
             config.write_text('version: "2026.9.21-15"\n', encoding="utf-8")
-            changelog.write_text("# Changelog\n\n## 3003-2026.9.24\n\n- Different entry.\n", encoding="utf-8")
+            changelog.write_text("# Changelog\n\n## 3004-2026.9.24\n\n- Different entry.\n", encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "does not contain"):
                 update_hermes_release.update_release(dockerfile, config, changelog, "v2026.9.24")
