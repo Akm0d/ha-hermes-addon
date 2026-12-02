@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+import tempfile
 from pathlib import Path
 
 from aiohttp import ClientSession, WSMsgType, web
@@ -106,6 +107,13 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
     prefix = "/api/hassio_ingress/test"
 
     async def asyncSetUp(self) -> None:
+        self.token_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.token_dir.cleanup)
+        self.original_peer = ingress_prefix_proxy.SUPERVISOR_PEER
+        self.original_token_file = ingress_prefix_proxy.TOKEN_FILE
+        ingress_prefix_proxy.SUPERVISOR_PEER = "127.0.0.1"
+        ingress_prefix_proxy.TOKEN_FILE = Path(self.token_dir.name) / "token"
+        ingress_prefix_proxy.TOKEN_FILE.write_text("test-deployment-token")
         self.requests: list[tuple[str, list[tuple[bytes, bytes]]]] = []
         self.request_queries: list[str] = []
         self.original_upstream_port = ingress_prefix_proxy.UPSTREAM_PORT
@@ -128,6 +136,8 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await self.adapter_runner.cleanup()
         await self.upstream_runner.cleanup()
         ingress_prefix_proxy.UPSTREAM_PORT = self.original_upstream_port
+        ingress_prefix_proxy.SUPERVISOR_PEER = self.original_peer
+        ingress_prefix_proxy.TOKEN_FILE = self.original_token_file
 
     @property
     def adapter_url(self) -> str:
@@ -219,6 +229,7 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recorded_path, path)
         self.assertEqual(headers.count((b"x-forwarded-prefix", self.prefix.encode())), 1)
         self.assertFalse(any(name == b"x-ingress-path" for name, _ in headers))
+        self.assertIn((b"x-hermes-session-token", b"test-deployment-token"), headers)
 
     async def test_root_html_has_one_prefix_and_prefixed_assets(self) -> None:
         async with ClientSession() as session, session.get(self.adapter_url + "/", headers=self.ingress_headers()) as response:
@@ -321,3 +332,21 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(b"x-forwarded-host", headers)
                 self.assertNotIn(b"x-forwarded-proto", headers)
                 self.assertNotIn(b"x-real-ip", headers)
+
+    async def test_untrusted_peer_rejected(self):
+        ingress_prefix_proxy.SUPERVISOR_PEER = "172.30.32.2"
+        async with ClientSession() as session:
+            async with session.get(self.adapter_url, headers=self.ingress_headers()) as response:
+                self.assertEqual(response.status, 403)
+        self.assertEqual(self.requests, [])
+
+    async def test_forged_credentials_replaced(self):
+        headers = {**self.ingress_headers(), "Authorization": "Bearer forged",
+                   "X-Hermes-Session-Token": "forged", "Cookie": "forged=value"}
+        async with ClientSession() as session:
+            async with session.get(self.adapter_url + "/api/status", headers=headers) as response:
+                self.assertEqual(response.status, 200)
+        self.assert_upstream_request("/api/status")
+        forwarded = {name.lower(): value for name, value in self.requests[-1][1]}
+        self.assertNotIn(b"authorization", forwarded)
+        self.assertNotIn(b"cookie", forwarded)
