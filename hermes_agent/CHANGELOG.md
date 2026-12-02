@@ -1,3 +1,8 @@
+## 3003-0.23.6
+
+- Draft native window-ticket bootstrap through Home Assistant ingress.
+- Preserve browser credentials on subsequent requests; return 503 on backend connection failure.
+
 # Changelog
 
 ## 3002-0.23.6

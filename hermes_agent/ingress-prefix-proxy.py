@@ -4,21 +4,24 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import json
 import os
 import re
 from pathlib import Path
 from collections.abc import Iterable
 
-from aiohttp import ClientSession, WSMsgType, web
+from aiohttp import ClientConnectionError, ClientSession, ClientTimeout, WSMsgType, web
 from multidict import CIMultiDict
 
 
 UPSTREAM_HOST = "127.0.0.1"
 UPSTREAM_PORT = int(os.environ.get("HERMES_DASHBOARD_PORT", "9120"))
 HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade"}
-PROXY_CONTROL_HEADERS = {"host", "x-ingress-path", "x-forwarded-prefix", "authorization", "x-hermes-session-token", "cookie"}
+PROXY_CONTROL_HEADERS = {"host", "x-ingress-path", "x-forwarded-prefix", "cookie", "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"}
 SUPERVISOR_PEER = "172.30.32.2"
-TOKEN_FILE = Path("/run/ha-hermes/deployment-token")
+TOKEN_FILE = Path("/opt/data/webapp/session-token")
 WEBSOCKET_CLIENT_IDENTITY_HEADERS = {
     "origin",
     "forwarded",
@@ -37,7 +40,7 @@ TRANSFORMED_RESPONSE_HEADERS = {"content-encoding", "content-length", "content-m
 def ingress_prefix(headers: Iterable[tuple[str, str]]) -> str | None:
     for name, value in headers:
         if name.lower() == "x-ingress-path":
-            if value.startswith("/") and not any(character.isspace() for character in value):
+            if re.fullmatch(r"/api/hassio_ingress/[A-Za-z0-9_-]+/?", value):
                 return value.rstrip("/")
             return None
     return None
@@ -55,7 +58,6 @@ def upstream_headers(request: web.Request, *, websocket: bool = False) -> dict[s
     headers = {name: value for name, value in request.headers.items() if name.lower() not in excluded}
     if prefix := ingress_prefix(request.headers.items()):
         headers["X-Forwarded-Prefix"] = prefix
-    headers["X-Hermes-Session-Token"] = TOKEN_FILE.read_text().strip()
     return headers
 
 
@@ -146,15 +148,65 @@ async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
     return downstream
 
 
+def bootstrap_html(body: bytes, prefix: str, headers: CIMultiDict[str]) -> bytes:
+    # Use the native launch page; only the one-use ticket crosses this adapter.
+    script = """(async()=>{const p=PREFIX;const k='hermes.webapp.session.v1:'+JSON.stringify([location.origin,p]);try{if(sessionStorage.getItem(k))return;const r=await fetch(p+'/ha-bootstrap',{method:'POST',credentials:'same-origin'});if(!r.ok)return;const {ticket}=await r.json();if(!/^[A-Za-z0-9_-]{43}$/.test(ticket))return;location.replace(p+'/webapp/launch#ticket='+ticket+'&query='+encodeURIComponent(location.search));}catch{}})();""".replace("PREFIX", json.dumps(prefix))
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    policies = headers.getall("Content-Security-Policy", [])
+    if policies:
+        headers.popall("Content-Security-Policy")
+        for policy in policies:
+            policy = re.sub(r"(^|;\s*)script-src(?=\s)", lambda m: m.group(0) + " 'sha256-" + digest + "'", policy)
+            headers.add("Content-Security-Policy", policy)
+    return body + ("<script>" + script + "</script>").encode()
+
+
+async def bootstrap_ticket(request: web.Request) -> web.Response:
+    if request.method != "POST" or request.headers.get("Sec-Fetch-Site") != "same-origin" or not request.headers.get("Origin"):
+        raise web.HTTPForbidden()
+    try:
+        token = TOKEN_FILE.read_text().strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            raise web.HTTPServiceUnavailable()
+        async with ClientSession(timeout=ClientTimeout(total=5)) as session:
+            async with session.post(
+                f"http://{UPSTREAM_HOST}:{UPSTREAM_PORT}/api/webapp/window-ticket",
+                headers={"X-Hermes-Session-Token": token}, allow_redirects=False,
+            ) as upstream:
+                if upstream.status != 200:
+                    raise web.HTTPServiceUnavailable()
+                ticket = (await upstream.json()).get("ticket", "")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
+                    raise web.HTTPServiceUnavailable()
+                return web.json_response({"ticket": ticket}, headers={"Cache-Control": "no-store"})
+    except (OSError, ValueError, asyncio.TimeoutError):
+        raise web.HTTPServiceUnavailable() from None
+
+
 async def proxy(request: web.Request) -> web.StreamResponse:
+    try:
+        return await proxy_request(request)
+    except (ClientConnectionError, asyncio.TimeoutError):
+        raise web.HTTPServiceUnavailable(headers={"Retry-After": "3"}) from None
+
+
+async def proxy_request(request: web.Request) -> web.StreamResponse:
     peer = request.transport.get_extra_info("peername") if request.transport else None
     if not peer or peer[0] != SUPERVISOR_PEER or not ingress_prefix(request.headers.items()):
         raise web.HTTPForbidden()
-    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+    if request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
         raise web.HTTPForbidden()
+    if request.path == "/ha-bootstrap":
+        return await bootstrap_ticket(request)
     if request.headers.get("Upgrade", "").lower() == "websocket":
+        if request.headers.get("Sec-Fetch-Site") != "same-origin":
+            raise web.HTTPForbidden()
         return await websocket_proxy(request)
     headers = upstream_headers(request)
+    if request.path == "/webapp/window-session":
+        if request.method != "POST" or request.headers.get("Sec-Fetch-Site") != "same-origin" or not request.headers.get("Origin"):
+            raise web.HTTPForbidden()
+        headers["Origin"] = f"http://{UPSTREAM_HOST}:{UPSTREAM_PORT}"
     # The response may be rewritten below, so do not accept an encoded body.
     headers["Accept-Encoding"] = "identity"
     async with ClientSession() as session, session.request(
@@ -169,6 +221,8 @@ async def proxy(request: web.Request) -> web.StreamResponse:
                     headers.add("Content-Security-Policy", policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"))
             original_body = await upstream.read()
             body = rewrite_html(original_body, ingress_prefix(request.headers.items()))
+            if request.path == "/" and upstream.status == 200:
+                body = bootstrap_html(body, ingress_prefix(request.headers.items()), headers)
             if body != original_body:
                 headers = transformed_response_headers(headers)
             return web.Response(status=upstream.status, headers=headers, body=body)

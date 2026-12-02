@@ -150,6 +150,7 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         return {
             **self.ingress_headers(),
             "Origin": "https://hearth.example",
+            "Sec-Fetch-Site": "same-origin",
             "X-Forwarded-For": "203.0.113.10",
             "X-Forwarded-Host": "hearth.example",
             "X-Forwarded-Proto": "https",
@@ -229,7 +230,6 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recorded_path, path)
         self.assertEqual(headers.count((b"x-forwarded-prefix", self.prefix.encode())), 1)
         self.assertFalse(any(name == b"x-ingress-path" for name, _ in headers))
-        self.assertIn((b"x-hermes-session-token", b"test-deployment-token"), headers)
 
     async def test_root_html_has_one_prefix_and_prefixed_assets(self) -> None:
         async with ClientSession() as session, session.get(self.adapter_url + "/", headers=self.ingress_headers()) as response:
@@ -248,6 +248,7 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Content-Encoding", response.headers)
         self.assertEqual(int(response.headers["Content-Length"]), len(html.encode("utf-8")))
         self.assert_upstream_request("/")
+        self.assertIn("/ha-bootstrap", html)
 
     async def test_assets_api_and_spa_reload_keep_a_single_prefix(self) -> None:
         async with ClientSession() as session:
@@ -333,6 +334,12 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(b"x-forwarded-proto", headers)
                 self.assertNotIn(b"x-real-ip", headers)
 
+    async def test_bootstrap_requires_same_origin(self):
+        async with ClientSession() as session:
+            async with session.post(self.adapter_url + "/ha-bootstrap", headers=self.ingress_headers()) as response:
+                self.assertEqual(response.status, 403)
+        self.assertEqual(self.requests, [])
+
     async def test_untrusted_peer_rejected(self):
         ingress_prefix_proxy.SUPERVISOR_PEER = "172.30.32.2"
         async with ClientSession() as session:
@@ -340,7 +347,7 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 403)
         self.assertEqual(self.requests, [])
 
-    async def test_forged_credentials_replaced(self):
+    async def test_browser_credentials_preserved(self):
         headers = {**self.ingress_headers(), "Authorization": "Bearer forged",
                    "X-Hermes-Session-Token": "forged", "Cookie": "forged=value"}
         async with ClientSession() as session:
@@ -348,5 +355,6 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 200)
         self.assert_upstream_request("/api/status")
         forwarded = {name.lower(): value for name, value in self.requests[-1][1]}
-        self.assertNotIn(b"authorization", forwarded)
+        self.assertEqual(forwarded[b"authorization"], b"Bearer forged")
+        self.assertEqual(forwarded[b"x-hermes-session-token"], b"forged")
         self.assertNotIn(b"cookie", forwarded)
