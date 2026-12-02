@@ -1,5 +1,5 @@
 name: Hermes Agent
-version: "3002-0.23.6"
+version: "3003-0.23.6"
 slug: hermes_agent
 description: Run Hermes Agent as a Home Assistant add-on using the official Hermes image.
 url: https://github.com/NousResearch/hermes-agent
@@ -24,7 +24,6 @@ map:
 environment:
   HERMES_GATEWAY_BOOTSTRAP_STATE: "running"
   HERMES_DASHBOARD: "0"
-  HERMES_DASHBOARD_SESSION_TOKEN: "file:/run/ha-hermes/deployment-token"
 
   HERMES_DASHBOARD_HOST: "127.0.0.1"
   HERMES_DASHBOARD_PORT: "9120"
