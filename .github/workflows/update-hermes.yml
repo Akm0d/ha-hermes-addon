@@ -85,10 +85,9 @@ jobs:
           git diff
 
       - name: Validate Python syntax and release contracts
-        if: steps.check.outputs.needed == 'true'
         run: |
           set -euo pipefail
-          python3 -m compileall -q .github/scripts tests hermes_agent/webapp_migration.py
+          python3 -m compileall -q .github/scripts tests hermes_agent/ingress-prefix-proxy.py
           python3 -m unittest discover -s tests -p 'test_update_hermes_release.py' -v
           python3 -m unittest discover -s tests -p 'test_terminal_asset_pipeline.py' -v
           python3 -m pip install PyYAML aiohttp
@@ -96,7 +95,6 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_ingress_proxy.py' -v
 
       - name: Build Home Assistant image before publishing release
-        if: steps.check.outputs.needed == 'true'
         shell: bash
         run: |
           set -euo pipefail
