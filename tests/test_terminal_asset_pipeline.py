@@ -46,5 +46,5 @@ class TerminalAssetPipelineTest(unittest.TestCase):
         self.assertEqual(len(images), 1)
         match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", images[0])
         self.assertIsNotNone(match)
-        expected = f"3001-{images[0][1:]}"
+        expected = f"3002-{images[0][1:]}"
         self.assertIn(f'version: "{expected}"', manifest)
