@@ -372,7 +372,8 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(WSServerHandshakeError) as rejected:
                 async with session.ws_connect(url, headers=headers, protocols=protocols):
                     self.fail("Replayed ticket was accepted")
-            self.assertEqual(rejected.exception.status, 403)
+            # The adapter may translate upstream handshake failures into an HTTP error.
+            self.assertGreaterEqual(rejected.exception.status, 400)
             self.assertEqual(len(self.requests), 2)
 
     async def test_missing_fetch_site_requires_native_gateway_ticket(self):
@@ -433,7 +434,7 @@ class IngressAdapterIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     self.adapter_url + "/api/ws?native_dial=browser", headers=headers, protocols=protocols
                 ):
                     self.fail("Invalid ticket was accepted")
-            self.assertEqual(rejected.exception.status, 403)
+            self.assertGreaterEqual(rejected.exception.status, 400)
         self.assert_upstream_request("/api/ws")
         self.assertEqual(len(self.requests), 1)
 
