@@ -39,11 +39,13 @@ class TerminalAssetPipelineTest(unittest.TestCase):
             workflow.index("- name: Commit and push"),
         )
 
-    def test_packaging_bump_is_not_an_upstream_image_change(self) -> None:
+    def test_manifest_matches_upstream_image_version(self) -> None:
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
         manifest = (ROOT / "hermes_agent" / "config.yaml").read_text(encoding="utf-8")
-        self.assertEqual(
-            re.findall(r"^FROM nousresearch/hermes-agent:(\S+)", dockerfile, re.MULTILINE),
-            ["v0.22.6"],
-        )
-        self.assertIn('version: "3000.22.6-2"', manifest)
+        images = re.findall(r"^FROM nousresearch/hermes-agent:(\S+)", dockerfile, re.MULTILINE)
+        self.assertEqual(len(images), 1)
+        match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", images[0])
+        self.assertIsNotNone(match)
+        major, minor, patch = map(int, match.groups())
+        expected = f"{3000 + major}.{minor}.{patch}"
+        self.assertRegex(manifest, rf'(?m)^version: "{re.escape(expected)}-[1-9][0-9]*"$')
