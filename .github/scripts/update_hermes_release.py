@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 TAG_PATTERN = re.compile(r"^v(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$")
-ADDON_GENERATION = 3001
+ADDON_GENERATION = 3002
 FROM_PATTERN = re.compile(r"^(FROM nousresearch/hermes-agent:)([^\s]+)(.*)$", re.MULTILINE)
 
 
