@@ -1,3 +1,9 @@
 #!/command/with-contenv sh
 set -eu
-exec s6-setuidgid hermes /opt/hermes/.venv/bin/python /usr/local/lib/hermes-webapp-migration.py
+export HOME=/opt/data HERMES_HOME=/opt/data
+install -d -m 0700 -o hermes -g hermes /run/ha-hermes
+s6-setuidgid hermes /opt/hermes/.venv/bin/python -c 'import os,secrets; p="/run/ha-hermes/deployment-token"; fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600); os.write(fd,secrets.token_urlsafe(32).encode()); os.close(fd)' || test -s /run/ha-hermes/deployment-token
+for setting in 'webapp.enabled true' 'webapp.host 127.0.0.1' 'webapp.port 9120'; do
+    # Intentional splitting: fixed setting/value pairs.
+    s6-setuidgid hermes /opt/hermes/.venv/bin/hermes config set $setting
+done
