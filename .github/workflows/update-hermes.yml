@@ -89,6 +89,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_update_hermes_release.py' -v
           python3 -m unittest discover -s tests -p 'test_terminal_asset_pipeline.py' -v
+          python3 -m pip install PyYAML
           python3 -m unittest discover -s tests -p 'test_webapp_migration.py' -v
 
       - name: Build Home Assistant image before publishing release
