@@ -199,7 +199,26 @@ async def proxy_request(request: web.Request) -> web.StreamResponse:
     if request.path == "/ha-bootstrap":
         return await bootstrap_ticket(request)
     if request.headers.get("Upgrade", "").lower() == "websocket":
-        if request.headers.get("Sec-Fetch-Site") != "same-origin":
+        site = request.headers.get("Sec-Fetch-Site")
+        protocols = {
+            value.strip()
+            for value in request.headers.get("Sec-WebSocket-Protocol", "").split(",")
+        }
+        # Supervisor's WebSocket relay can omit fetch-site metadata. Only
+        # allow that omission for native gateway socket-ticket authentication.
+        # A presented ticket is not proof of authorization: Hermes must
+        # validate and redeem it before any RPC can be served.
+        native_ticket = (
+            request.path == "/api/ws"
+            and request.query.get("native_dial") == "browser"
+            and "hermes-gateway-v1" in protocols
+            and any(
+                value.startswith("hermes-gateway-ticket.")
+                and len(value) > len("hermes-gateway-ticket.")
+                for value in protocols
+            )
+        )
+        if site != "same-origin" and not (site is None and native_ticket):
             raise web.HTTPForbidden()
         return await websocket_proxy(request)
     headers = upstream_headers(request)
