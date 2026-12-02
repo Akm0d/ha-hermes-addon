@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from pathlib import Path
 from collections.abc import Iterable
 
 from aiohttp import ClientSession, WSMsgType, web
@@ -15,7 +16,9 @@ from multidict import CIMultiDict
 UPSTREAM_HOST = "127.0.0.1"
 UPSTREAM_PORT = int(os.environ.get("HERMES_DASHBOARD_PORT", "9120"))
 HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade"}
-PROXY_CONTROL_HEADERS = {"host", "x-ingress-path", "x-forwarded-prefix"}
+PROXY_CONTROL_HEADERS = {"host", "x-ingress-path", "x-forwarded-prefix", "authorization", "x-hermes-session-token", "cookie"}
+SUPERVISOR_PEER = "172.30.32.2"
+TOKEN_FILE = Path("/run/ha-hermes/deployment-token")
 WEBSOCKET_CLIENT_IDENTITY_HEADERS = {
     "origin",
     "forwarded",
@@ -52,6 +55,7 @@ def upstream_headers(request: web.Request, *, websocket: bool = False) -> dict[s
     headers = {name: value for name, value in request.headers.items() if name.lower() not in excluded}
     if prefix := ingress_prefix(request.headers.items()):
         headers["X-Forwarded-Prefix"] = prefix
+    headers["X-Hermes-Session-Token"] = TOKEN_FILE.read_text().strip()
     return headers
 
 
@@ -117,10 +121,10 @@ def transformed_response_headers(headers: CIMultiDict[str]) -> CIMultiDict[str]:
 async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
     protocols = [value.strip() for value in request.headers.get("Sec-WebSocket-Protocol", "").split(",") if value.strip()]
     downstream = web.WebSocketResponse(protocols=protocols, autoping=False, autoclose=False)
-    await downstream.prepare(request)
     async with ClientSession() as session, session.ws_connect(
         upstream_url(request), headers=upstream_headers(request, websocket=True), protocols=protocols, autoping=False, autoclose=False
     ) as upstream:
+        await downstream.prepare(request)
         async def forward(source, destination) -> None:
             async for message in source:
                 if message.type is WSMsgType.TEXT:
@@ -143,6 +147,11 @@ async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
 
 
 async def proxy(request: web.Request) -> web.StreamResponse:
+    peer = request.transport.get_extra_info("peername") if request.transport else None
+    if not peer or peer[0] != SUPERVISOR_PEER or not ingress_prefix(request.headers.items()):
+        raise web.HTTPForbidden()
+    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        raise web.HTTPForbidden()
     if request.headers.get("Upgrade", "").lower() == "websocket":
         return await websocket_proxy(request)
     headers = upstream_headers(request)
@@ -153,6 +162,11 @@ async def proxy(request: web.Request) -> web.StreamResponse:
     ) as upstream:
         headers = CIMultiDict((name, value) for name, value in upstream.headers.items() if name.lower() not in HOP_HEADERS)
         if upstream.content_type == "text/html":
+            policies = headers.getall("Content-Security-Policy", [])
+            if policies:
+                headers.popall("Content-Security-Policy")
+                for policy in policies:
+                    headers.add("Content-Security-Policy", policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"))
             original_body = await upstream.read()
             body = rewrite_html(original_body, ingress_prefix(request.headers.items()))
             if body != original_body:
@@ -181,4 +195,4 @@ def create_app() -> web.Application:
 app = create_app()
 
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=9119, print=None)
+    web.run_app(app, host="0.0.0.0", port=9119, print=None, access_log=None)

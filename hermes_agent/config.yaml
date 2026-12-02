@@ -15,6 +15,7 @@ homeassistant_api: false
 ingress: true
 ingress_port: 9119
 ingress_stream: true
+panel_admin: true
 panel_title: Hermes Agent
 panel_icon: mdi:robot-outline
 map:
@@ -23,6 +24,8 @@ map:
 environment:
   HERMES_GATEWAY_BOOTSTRAP_STATE: "running"
   HERMES_DASHBOARD: "0"
+  HERMES_DASHBOARD_SESSION_TOKEN: "file:/run/ha-hermes/deployment-token"
+
   HERMES_DASHBOARD_HOST: "127.0.0.1"
   HERMES_DASHBOARD_PORT: "9120"
   API_SERVER_ENABLED: "true"
