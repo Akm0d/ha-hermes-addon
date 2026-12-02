@@ -54,7 +54,7 @@ RUN set -eux; \
     install -m 0755 /tmp/rtk/rtk /out/rtk; \
     rm -rf /tmp/ripwire /tmp/rtk /tmp/ripwire.tar.gz /tmp/rtk.tar.gz
 
-FROM nousresearch/hermes-agent:v0.22.6
+FROM nousresearch/hermes-agent:v0.23.5
 
 ARG BUILD_VERSION
 ARG BUILD_ARCH

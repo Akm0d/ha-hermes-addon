@@ -1,5 +1,9 @@
 # Changelog
 
+## 3000.23.5-1
+
+- Upgraded Hermes container to stable version v0.23.5.
+
 ## 3000.22.6-2
 
 - Restore the Home Assistant add-on Docker build against upstream Hermes v0.22.6 by sourcing pinned xterm.js browser assets from an independent Node build stage instead of the upstream image's internal node_modules layout.
