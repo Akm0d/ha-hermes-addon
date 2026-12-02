@@ -1,5 +1,10 @@
 # Changelog
 
+## 3001-0.23.5
+
+- Migrate to the gateway-hosted webapp behind Home Assistant ingress.
+- Introduce packaging generation 3001 with upstream container version suffix.
+
 ## 3000.23.5-1
 
 - Upgraded Hermes container to stable version v0.23.5.
