@@ -1,5 +1,10 @@
 # Changelog
 
+## 3002-0.23.6
+
+- Package unified webapp ingress authentication and native configuration initialization (PR #8).
+- Validate and build the add-on even when the upstream image is unchanged.
+
 ## 3001-0.23.6
 
 - Upgraded Hermes container to stable version v0.23.6.
