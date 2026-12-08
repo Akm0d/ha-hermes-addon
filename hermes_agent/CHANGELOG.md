@@ -1,5 +1,9 @@
 # Changelog
 
+## 3004-1.0.0
+
+- Upgraded Hermes container to stable version v1.0.0.
+
 ## 3004-0.23.6
 
 - Allow native browser gateway WebSocket upgrades through authenticated Supervisor ingress when fetch-site metadata is absent, while retaining Hermes socket-ticket validation.
