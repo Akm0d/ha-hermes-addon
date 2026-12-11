@@ -1,5 +1,9 @@
 # Changelog
 
+## 3004-1.0.2
+
+- Upgraded Hermes container to stable version v1.0.2.
+
 ## 3004-1.0.0
 
 - Upgraded Hermes container to stable version v1.0.0.
