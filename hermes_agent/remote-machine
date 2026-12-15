@@ -1,0 +1,25 @@
+#!/command/with-contenv sh
+# A separate, opt-in native remote backend; never expose the private ingress
+# Webapp or weaken the Supervisor-only ingress proxy.
+set -eu
+export HOME=/opt/data HERMES_HOME=/opt/data
+token_file=/opt/data/remote-machine.token
+
+if [ ! -e "$token_file" ]; then
+    exec sleep infinity
+fi
+
+# Provision this file as the hermes user, mode 0600. Refuse to start on a
+# malformed or insecure credential rather than accidentally opening a listener.
+if [ ! -f "$token_file" ] || [ -L "$token_file" ] ||
+   [ "$(stat -c '%a' "$token_file")" != 600 ] ||
+   ! grep -Eq '^[A-Za-z0-9_-]{43}$' "$token_file"; then
+    echo "Remote Hermes machine disabled: remote-machine.token must contain a random 43-character URL-safe token and have mode 0600" >&2
+    exec sleep infinity
+fi
+
+# Keep the deployment token scoped to this process. The gateway's private
+# Webapp retains its own session/window-ticket authentication.
+export HERMES_DASHBOARD_SESSION_TOKEN="file:$token_file"
+unset HERMES_DASHBOARD_HOST HERMES_DASHBOARD_PORT
+exec s6-setuidgid hermes /opt/hermes/.venv/bin/hermes serve --isolated --host 0.0.0.0 --port 9121
