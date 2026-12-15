@@ -68,6 +68,7 @@ COPY --chmod=0755 025-hermes-command-link /etc/cont-init.d/025-hermes-command-li
 COPY --chmod=0755 03-ripwire-skills /etc/cont-init.d/03-ripwire-skills
 COPY --chmod=0755 ingress-prefix-proxy.py /usr/local/lib/hermes-ingress-prefix-proxy.py
 COPY --chmod=0755 ingress-prefix-proxy /etc/services.d/hermes-ingress-prefix-proxy/run
+COPY --chmod=0755 remote-machine /etc/services.d/hermes-remote-machine/run
 COPY plugins/ha-terminal /opt/hermes/plugins/ha-terminal
 COPY --from=terminal_assets /tmp/ha-terminal-assets/node_modules/@xterm/xterm/lib/xterm.js /opt/hermes/plugins/ha-terminal/dashboard/dist/xterm.js
 COPY --from=terminal_assets /tmp/ha-terminal-assets/node_modules/@xterm/xterm/css/xterm.css /opt/hermes/plugins/ha-terminal/dashboard/dist/xterm.css
