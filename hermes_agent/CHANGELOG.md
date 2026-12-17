@@ -1,5 +1,9 @@
 # Changelog
 
+## 3005-1.0.6
+
+- Upgraded Hermes container to stable version v1.0.6.
+
 ## 3005-1.0.4
 
 - Add opt-in, token-authenticated remote machine backend on internal port 9121 while preserving Supervisor ingress.
